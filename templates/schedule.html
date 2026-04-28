@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Schedule</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    margin: 0;
+    padding: 20px;
+    background: #f5f5f7;
+    color: #1d1d1f;
+  }
+  h1 { margin-top: 0; font-size: 28px; }
+  .container { max-width: 1100px; margin: 0 auto; }
+  .hint { color: #6e6e73; font-size: 14px; margin-bottom: 16px; }
+  .controls {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  input[type="text"] {
+    padding: 10px 14px;
+    border: 1px solid #d2d2d7;
+    border-radius: 10px;
+    font-size: 15px;
+    min-width: 240px;
+    font-family: inherit;
+  }
+  button {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 10px;
+    background: #007aff;
+    color: white;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    font-family: inherit;
+  }
+  button:hover { background: #0056b3; }
+  button:disabled { background: #999; cursor: not-allowed; }
+  button.secondary { background: #8e8e93; }
+  button.secondary:hover { background: #6e6e73; }
+  .summary {
+    color: #6e6e73;
+    font-size: 14px;
+    margin-bottom: 16px;
+  }
+  .grid-wrapper {
+    background: white;
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    overflow-x: auto;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 60px repeat(7, minmax(80px, 1fr));
+    gap: 1px;
+    background: #e5e5ea;
+    user-select: none;
+    -webkit-user-select: none;
+    min-width: 700px;
+  }
+  .header-cell, .time-cell, .slot {
+    background: white;
+    text-align: center;
+    font-size: 12px;
+  }
+  .header-cell {
+    font-weight: 600;
+    padding: 10px 4px;
+    background: #f5f5f7;
+  }
+  .time-cell {
+    background: #f5f5f7;
+    color: #6e6e73;
+    padding: 4px;
+    font-size: 11px;
+  }
+  .slot {
+    height: 28px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .slot.disabled { background: #fafafa; color: transparent; }
+  .slot.available {
+    background: #e8f4ff;
+    color: #007aff;
+    cursor: pointer;
+    transition: background 80ms;
+  }
+  .slot.available:hover { background: #c7e2ff; }
+  .slot.mine {
+    background: #34c759;
+    color: white;
+  }
+  .slot.mine:hover { background: #28a745; }
+  .slot[data-count="1"] { background: #d6ecff; }
+  .slot[data-count="2"] { background: #b3daff; }
+  .slot[data-count="3"] { background: #8ec6ff; }
+  .slot[data-count="4"] { background: #6db4ff; }
+  .slot[data-count="5"] { background: #4aa1ff; color: white; }
+  .slot[data-count="6"], .slot[data-count="7"], .slot[data-count="8"], .slot[data-count="9"] {
+    background: #1f8aff; color: white;
+  }
+  .slot.mine[data-count] { background: #34c759 !important; color: white; }
+  .tooltip {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #1d1d1f;
+    color: white;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 10;
+    display: none;
+  }
+  .slot:hover .tooltip { display: block; }
+  .responders-list {
+    background: white;
+    border-radius: 14px;
+    padding: 16px;
+    margin-top: 16px;
+    font-size: 14px;
+  }
+  .responders-list h3 { margin-top: 0; }
+  .responders-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    background: #e8f4ff;
+    color: #007aff;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+  .legend {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: #6e6e73;
+    flex-wrap: wrap;
+  }
+  .legend-swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  .error {
+    background: #ffebeb;
+    color: #c0392b;
+    padding: 16px;
+    border-radius: 10px;
+    margin-top: 20px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1 id="schedule-title">Loading...</h1>
+  <p class="summary" id="summary"></p>
+
+  <div class="controls">
+    <input type="text" id="name" placeholder="Your name" maxlength="80">
+    <button id="save-btn">Save my availability</button>
+  </div>
+
+  <div class="legend">
+    <span><span class="legend-swatch" style="background:#e8f4ff"></span>Offered by host</span>
+    <span><span class="legend-swatch" style="background:#6db4ff"></span>More people</span>
+    <span><span class="legend-swatch" style="background:#34c759"></span>Picked by you</span>
+  </div>
+
+  <div class="grid-wrapper">
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="responders-list" id="responders-list" style="display:none;">
+    <h3>Responses so far</h3>
+    <div class="responders-chips" id="responders-chips"></div>
+  </div>
+
+  <div id="error" class="error" style="display:none;"></div>
+</div>
+
+<script>
+const SCHEDULE_ID = '{{SCHEDULE_ID}}';
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const START_HOUR = 6;
+const END_HOUR = 23;
+const SLOT_MINUTES = 30;
+
+const grid = document.getElementById('grid');
+const STORAGE_KEY = 'mom-timetable-name-' + SCHEDULE_ID;
+
+let scheduleData = null;
+let mySelection = new Set();
+
+function loadStoredName() {
+  const stored = localStorage.getItem(STORAGE_KEY);
+  if (stored) document.getElementById('name').value = stored;
+}
+
+function saveStoredName(name) {
+  localStorage.setItem(STORAGE_KEY, name);
+}
+
+function buildGrid() {
+  grid.innerHTML = '';
+  const blank = document.createElement('div');
+  blank.className = 'header-cell';
+  grid.appendChild(blank);
+  for (const d of DAYS) {
+    const div = document.createElement('div');
+    div.className = 'header-cell';
+    div.textContent = d;
+    grid.appendChild(div);
+  }
+  for (let h = START_HOUR; h <= END_HOUR; h++) {
+    for (let m = 0; m < 60; m += SLOT_MINUTES) {
+      const time = String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0');
+      const tc = document.createElement('div');
+      tc.className = 'time-cell';
+      tc.textContent = time;
+      grid.appendChild(tc);
+      const startMinute = h * 60 + m;
+      for (let day = 0; day < 7; day++) {
+        const cell = document.createElement('div');
+        cell.className = 'slot disabled';
+        cell.dataset.day = day;
+        cell.dataset.start = startMinute;
+        grid.appendChild(cell);
+      }
+    }
+  }
+}
+
+function renderSchedule() {
+  document.getElementById('schedule-title').textContent = scheduleData.title || 'Schedule';
+  const cnt = scheduleData.responder_count;
+  document.getElementById('summary').textContent =
+    cnt === 0 ? 'No one has responded yet. Be the first!' :
+    cnt === 1 ? '1 person has responded so far.' :
+    cnt + ' people have responded so far.';
+
+  document.querySelectorAll('.slot').forEach(c => {
+    c.className = 'slot disabled';
+    c.removeAttribute('data-count');
+    c.dataset.slotId = '';
+    c.innerHTML = '';
+  });
+
+  const myName = document.getElementById('name').value.trim();
+  const allNames = new Set();
+
+  for (const slot of scheduleData.slots) {
+    const cell = grid.querySelector(`.slot[data-day="${slot.day}"][data-start="${slot.start_minute}"]`);
+    if (!cell) continue;
+    cell.className = 'slot available';
+    cell.dataset.slotId = slot.id;
+    const count = slot.responder_names.length;
+    if (count > 0) cell.dataset.count = count;
+    if (myName && slot.responder_names.includes(myName)) {
+      cell.classList.add('mine');
+      mySelection.add(slot.id);
+    }
+    cell.textContent = count > 0 ? String(count) : '';
+
+    if (count > 0) {
+      const tip = document.createElement('div');
+      tip.className = 'tooltip';
+      tip.textContent = slot.responder_names.join(', ');
+      cell.appendChild(tip);
+    }
+
+    for (const n of slot.responder_names) allNames.add(n);
+  }
+
+  const chipsEl = document.getElementById('responders-chips');
+  chipsEl.innerHTML = '';
+  if (allNames.size > 0) {
+    document.getElementById('responders-list').style.display = 'block';
+    const sortedNames = [...allNames].sort();
+    for (const n of sortedNames) {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = n;
+      chipsEl.appendChild(chip);
+    }
+  } else {
+    document.getElementById('responders-list').style.display = 'none';
+  }
+}
+
+let isDragging = false;
+let dragMode = null;
+
+function applyDrag(cell) {
+  if (!cell.classList.contains('available') && !cell.classList.contains('mine')) return;
+  const slotId = parseInt(cell.dataset.slotId, 10);
+  if (!slotId) return;
+  if (dragMode === 'add' && !mySelection.has(slotId)) {
+    mySelection.add(slotId);
+    cell.classList.add('mine');
+  } else if (dragMode === 'remove' && mySelection.has(slotId)) {
+    mySelection.delete(slotId);
+    cell.classList.remove('mine');
+  }
+}
+
+grid.addEventListener('mousedown', (e) => {
+  const cell = e.target.closest('.slot');
+  if (!cell || (!cell.classList.contains('available') && !cell.classList.contains('mine'))) return;
+  e.preventDefault();
+  isDragging = true;
+  const slotId = parseInt(cell.dataset.slotId, 10);
+  dragMode = mySelection.has(slotId) ? 'remove' : 'add';
+  applyDrag(cell);
+});
+
+grid.addEventListener('mouseover', (e) => {
+  if (!isDragging) return;
+  const cell = e.target.closest('.slot');
+  if (!cell) return;
+  applyDrag(cell);
+});
+
+document.addEventListener('mouseup', () => {
+  isDragging = false;
+  dragMode = null;
+});
+
+grid.addEventListener('touchstart', (e) => {
+  const cell = e.target.closest('.slot');
+  if (!cell || (!cell.classList.contains('available') && !cell.classList.contains('mine'))) return;
+  e.preventDefault();
+  isDragging = true;
+  const slotId = parseInt(cell.dataset.slotId, 10);
+  dragMode = mySelection.has(slotId) ? 'remove' : 'add';
+  applyDrag(cell);
+}, { passive: false });
+
+grid.addEventListener('touchmove', (e) => {
+  if (!isDragging) return;
+  e.preventDefault();
+  const t = e.touches[0];
+  const el = document.elementFromPoint(t.clientX, t.clientY);
+  if (!el) return;
+  const cell = el.closest('.slot');
+  if (cell) applyDrag(cell);
+}, { passive: false });
+
+document.addEventListener('touchend', () => {
+  isDragging = false;
+  dragMode = null;
+});
+
+async function loadSchedule() {
+  try {
+    const res = await fetch('/api/schedules/' + SCHEDULE_ID);
+    if (!res.ok) {
+      if (res.status === 404) {
+        document.getElementById('error').textContent = 'Schedule not found.';
+        document.getElementById('error').style.display = 'block';
+        document.getElementById('schedule-title').textContent = 'Not found';
+        return;
+      }
+      throw new Error('Failed to load');
+    }
+    scheduleData = await res.json();
+    mySelection = new Set();
+    renderSchedule();
+  } catch (err) {
+    document.getElementById('error').textContent = 'Error: ' + err.message;
+    document.getElementById('error').style.display = 'block';
+  }
+}
+
+document.getElementById('save-btn').addEventListener('click', async () => {
+  const name = document.getElementById('name').value.trim();
+  if (!name) {
+    alert('Please enter your name first.');
+    return;
+  }
+  if (mySelection.size === 0) {
+    if (!confirm('You have not selected any times. Save an empty response?')) return;
+  }
+  const btn = document.getElementById('save-btn');
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+  try {
+    const res = await fetch('/api/schedules/' + SCHEDULE_ID + '/responses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, slot_ids: [...mySelection] }),
+    });
+    if (!res.ok) {
+      const t = await res.text();
+      throw new Error(t || 'Save failed');
+    }
+    saveStoredName(name);
+    btn.textContent = 'Saved';
+    setTimeout(() => { btn.textContent = 'Save my availability'; btn.disabled = false; }, 1200);
+    await loadSchedule();
+  } catch (err) {
+    alert('Error: ' + err.message);
+    btn.disabled = false;
+    btn.textContent = 'Save my availability';
+  }
+});
+
+document.getElementById('name').addEventListener('input', () => {
+  if (scheduleData) renderSchedule();
+});
+
+buildGrid();
+loadStoredName();
+loadSchedule();
+</script>
+</body>
+</html>

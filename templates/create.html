@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Schedule a meeting</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    margin: 0;
+    padding: 20px;
+    background: #f5f5f7;
+    color: #1d1d1f;
+  }
+  h1 { margin-top: 0; font-size: 28px; }
+  .container { max-width: 1100px; margin: 0 auto; }
+  .hint { color: #6e6e73; font-size: 14px; margin-bottom: 16px; }
+  .controls {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  input[type="text"] {
+    padding: 10px 14px;
+    border: 1px solid #d2d2d7;
+    border-radius: 10px;
+    font-size: 15px;
+    min-width: 280px;
+    font-family: inherit;
+  }
+  button {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 10px;
+    background: #007aff;
+    color: white;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    font-family: inherit;
+  }
+  button:hover { background: #0056b3; }
+  button:disabled { background: #999; cursor: not-allowed; }
+  button.secondary { background: #8e8e93; }
+  button.secondary:hover { background: #6e6e73; }
+  button.success { background: #34c759; }
+  button.success:hover { background: #28a745; }
+  .grid-wrapper {
+    background: white;
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    overflow-x: auto;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 60px repeat(7, minmax(80px, 1fr));
+    gap: 1px;
+    background: #e5e5ea;
+    user-select: none;
+    -webkit-user-select: none;
+    min-width: 700px;
+  }
+  .header-cell, .time-cell, .slot {
+    background: white;
+    text-align: center;
+    font-size: 12px;
+  }
+  .header-cell {
+    font-weight: 600;
+    padding: 10px 4px;
+    background: #f5f5f7;
+  }
+  .time-cell {
+    background: #f5f5f7;
+    color: #6e6e73;
+    padding: 4px;
+    font-size: 11px;
+  }
+  .slot {
+    height: 22px;
+    cursor: pointer;
+    transition: background 80ms;
+  }
+  .slot:hover { background: #d2d2d7; }
+  .slot.selected { background: #34c759; }
+  .slot.selected:hover { background: #28a745; }
+  .share-section {
+    background: white;
+    padding: 20px;
+    border-radius: 14px;
+    margin-top: 20px;
+    display: none;
+  }
+  .share-section.active { display: block; }
+  .share-section h3 { margin-top: 0; }
+  .share-link {
+    background: #f5f5f7;
+    padding: 14px;
+    border-radius: 10px;
+    word-break: break-all;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 14px;
+    margin-bottom: 12px;
+  }
+  .share-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Schedule a meeting</h1>
+  <p class="hint">Drag across the grid to mark times that work. Drag again over a marked area to clear it. Then save and share the link.</p>
+  <div class="controls">
+    <input type="text" id="title" placeholder="Title (optional, e.g. Coffee with friends)">
+    <button id="save-btn">Save and get share link</button>
+    <button id="clear-btn" class="secondary">Clear all</button>
+  </div>
+  <div class="grid-wrapper">
+    <div class="grid" id="grid"></div>
+  </div>
+  <div class="share-section" id="share-section">
+    <h3>Share this link with your friends</h3>
+    <div class="share-link" id="share-link"></div>
+    <div class="share-actions">
+      <button id="copy-btn">Copy link</button>
+      <button id="open-btn" class="success">Open schedule page</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const START_HOUR = 6;
+const END_HOUR = 23;
+const SLOT_MINUTES = 30;
+
+const grid = document.getElementById('grid');
+const selected = new Set();
+
+function keyOf(day, start) { return day + '-' + start; }
+
+function buildGrid() {
+  grid.innerHTML = '';
+  const blank = document.createElement('div');
+  blank.className = 'header-cell';
+  grid.appendChild(blank);
+  for (const d of DAYS) {
+    const div = document.createElement('div');
+    div.className = 'header-cell';
+    div.textContent = d;
+    grid.appendChild(div);
+  }
+  for (let h = START_HOUR; h <= END_HOUR; h++) {
+    for (let m = 0; m < 60; m += SLOT_MINUTES) {
+      const time = String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0');
+      const tc = document.createElement('div');
+      tc.className = 'time-cell';
+      tc.textContent = time;
+      grid.appendChild(tc);
+      const startMinute = h * 60 + m;
+      for (let day = 0; day < 7; day++) {
+        const cell = document.createElement('div');
+        cell.className = 'slot';
+        cell.dataset.day = day;
+        cell.dataset.start = startMinute;
+        grid.appendChild(cell);
+      }
+    }
+  }
+}
+
+let isDragging = false;
+let dragMode = null;
+
+function applyDrag(cell) {
+  const key = keyOf(cell.dataset.day, cell.dataset.start);
+  if (dragMode === 'add' && !selected.has(key)) {
+    selected.add(key);
+    cell.classList.add('selected');
+  } else if (dragMode === 'remove' && selected.has(key)) {
+    selected.delete(key);
+    cell.classList.remove('selected');
+  }
+}
+
+grid.addEventListener('mousedown', (e) => {
+  if (!e.target.classList.contains('slot')) return;
+  e.preventDefault();
+  isDragging = true;
+  const key = keyOf(e.target.dataset.day, e.target.dataset.start);
+  dragMode = selected.has(key) ? 'remove' : 'add';
+  applyDrag(e.target);
+});
+
+grid.addEventListener('mouseover', (e) => {
+  if (!isDragging) return;
+  if (!e.target.classList.contains('slot')) return;
+  applyDrag(e.target);
+});
+
+document.addEventListener('mouseup', () => {
+  isDragging = false;
+  dragMode = null;
+});
+
+grid.addEventListener('touchstart', (e) => {
+  if (!e.target.classList.contains('slot')) return;
+  e.preventDefault();
+  isDragging = true;
+  const key = keyOf(e.target.dataset.day, e.target.dataset.start);
+  dragMode = selected.has(key) ? 'remove' : 'add';
+  applyDrag(e.target);
+}, { passive: false });
+
+grid.addEventListener('touchmove', (e) => {
+  if (!isDragging) return;
+  e.preventDefault();
+  const t = e.touches[0];
+  const el = document.elementFromPoint(t.clientX, t.clientY);
+  if (el && el.classList.contains('slot')) applyDrag(el);
+}, { passive: false });
+
+document.addEventListener('touchend', () => {
+  isDragging = false;
+  dragMode = null;
+});
+
+document.getElementById('clear-btn').addEventListener('click', () => {
+  selected.clear();
+  document.querySelectorAll('.slot.selected').forEach(c => c.classList.remove('selected'));
+});
+
+document.getElementById('save-btn').addEventListener('click', async () => {
+  if (selected.size === 0) {
+    alert('Please select at least one time block.');
+    return;
+  }
+  const title = document.getElementById('title').value;
+  const slots = [...selected].map(key => {
+    const [day, start] = key.split('-').map(Number);
+    return { day, start_minute: start, end_minute: start + SLOT_MINUTES };
+  });
+
+  const btn = document.getElementById('save-btn');
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+  try {
+    const res = await fetch('/api/schedules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, slots }),
+    });
+    if (!res.ok) {
+      const t = await res.text();
+      throw new Error(t || 'Save failed');
+    }
+    const data = await res.json();
+    const url = window.location.origin + '/s/' + data.id;
+    document.getElementById('share-link').textContent = url;
+    const section = document.getElementById('share-section');
+    section.classList.add('active');
+    section.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('copy-btn').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        document.getElementById('copy-btn').textContent = 'Copied';
+        setTimeout(() => { document.getElementById('copy-btn').textContent = 'Copy link'; }, 1500);
+      } catch (_) {
+        alert(url);
+      }
+    };
+    document.getElementById('open-btn').onclick = () => {
+      window.location.href = '/s/' + data.id;
+    };
+  } catch (err) {
+    alert('Error: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Save and get share link';
+  }
+});
+
+buildGrid();
+</script>
+</body>
+</html>
